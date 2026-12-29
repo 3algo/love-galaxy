@@ -1,1 +1,42 @@
 
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#030108">
+    <title>Our Galaxy ❤️</title>
+    <link rel="stylesheet" href="style.css">
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+        }
+    }
+    </script>
+</head>
+<body>
+
+    <div id="intro">
+        <div class="intro-content">
+            <div class="intro-stars">✦ ✧ ✦</div>
+            <h1>Наша маленькая вселенная</h1>
+            <p>
+                Исследуй галактику. Найди светящиеся объекты
+                и прикоснись к ним, чтобы открыть их секреты.
+            </p>
+            <button id="startButton">Отправиться в путь</button>
+            <span class="intro-note">Твоё путешествие начинается здесь</span>
+        </div>
+    </div>
+
+    <div id="universe"></div>
+
+    <div id="loading">
+        <span>Добро пожаловать в нашу галактику</span>
+    </div>
+
+    <script type="module" src="script.js"></script>
+</body>
+</html>
