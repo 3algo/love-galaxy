@@ -1,31 +1,31 @@
-
 import * as THREE from "three";
 
-// ==========================================
-// НАСТРОЙКИ
-// ==========================================
+// ============================================
+// ЭЛЕМЕНТЫ СТРАНИЦЫ
+// ============================================
 
 const container = document.getElementById("universe");
 const intro = document.getElementById("intro");
 const startButton = document.getElementById("startButton");
 
 if (!container || !intro || !startButton) {
-    throw new Error("Не найдены необходимые элементы HTML.");
+    throw new Error("Не найдены элементы страницы.");
 }
 
-const isMobile = window.matchMedia("(max-width: 768px)").matches;
+const mobile = window.matchMedia("(max-width: 768px)").matches;
 
-const SETTINGS = {
-    pixelRatio: isMobile ? 1 : 1.5,
-    stars: isMobile ? 1200 : 2600,
-    tunnelParticles: isMobile ? 900 : 1800,
-    spiralParticles: isMobile ? 1200 : 2200,
-    heartParticles: isMobile ? 1800 : 3200
+const CONFIG = {
+    pixelRatio: mobile ? 1 : 1.5,
+    stars: mobile ? 1300 : 2400,
+    tunnel: mobile ? 850 : 1500,
+    disk: mobile ? 2600 : 4800,
+    spiral: mobile ? 1000 : 1800,
+    heart: mobile ? 1500 : 2600
 };
 
-// ==========================================
+// ============================================
 // СОСТОЯНИЕ
-// ==========================================
+// ============================================
 
 let mode = "intro";
 let journeyTime = 0;
@@ -33,16 +33,28 @@ let arrivalTime = 0;
 
 let tunnelGroup;
 let galaxyGroup;
-let tunnelParticles;
+let tunnelPoints;
+
+let cameraRadius = 20;
+let cameraYaw = 0;
+let cameraPitch = 0.08;
+
+let dragging = false;
+let previousX = 0;
+let previousY = 0;
+
+const pointers = new Map();
+let previousPinchDistance = 0;
 
 const clock = new THREE.Clock();
 
-// ==========================================
-// THREE.JS
-// ==========================================
+// ============================================
+// СЦЕНА
+// ============================================
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020006);
+scene.fog = new THREE.FogExp2(0x020006, 0.002);
 
 const camera = new THREE.PerspectiveCamera(
     60,
@@ -51,9 +63,6 @@ const camera = new THREE.PerspectiveCamera(
     1200
 );
 
-camera.position.set(0, 0, 150);
-camera.lookAt(0, 0, 0);
-
 const renderer = new THREE.WebGLRenderer({
     antialias: false,
     alpha: false,
@@ -61,98 +70,68 @@ const renderer = new THREE.WebGLRenderer({
 });
 
 renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio || 1, SETTINGS.pixelRatio)
+    Math.min(window.devicePixelRatio || 1, CONFIG.pixelRatio)
 );
 
 renderer.setSize(window.innerWidth, window.innerHeight);
-
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.25;
+renderer.toneMappingExposure = 1.3;
 
+renderer.domElement.style.touchAction = "none";
 container.appendChild(renderer.domElement);
 
-// ==========================================
-// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
-// ==========================================
+// ============================================
+// ТЕКСТУРА МЯГКОЙ ЧАСТИЦЫ
+// ============================================
 
-function createMaterial(parameters) {
+function createGlowTexture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+
+    const ctx = canvas.getContext("2d");
+
+    const gradient = ctx.createRadialGradient(
+        64, 64, 0,
+        64, 64, 64
+    );
+
+    gradient.addColorStop(0, "rgba(255,255,255,1)");
+    gradient.addColorStop(0.15, "rgba(255,220,255,0.95)");
+    gradient.addColorStop(0.4, "rgba(220,100,255,0.4)");
+    gradient.addColorStop(1, "rgba(150,50,255,0)");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+const glowTexture = createGlowTexture();
+
+// ============================================
+// СОЗДАНИЕ СВЕТЯЩИХСЯ ЧАСТИЦ
+// ============================================
+
+function createParticleMaterial(size, opacity = 1) {
     return new THREE.PointsMaterial({
-        ...parameters,
+        map: glowTexture,
+        size,
+        vertexColors: true,
         transparent: true,
-        depthWrite: false
+        opacity,
+        alphaTest: 0.01,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true
     });
 }
 
-function setGroupOpacity(group, opacity) {
-    group.traverse(object => {
-        if (!object.material) return;
-
-        const materials = Array.isArray(object.material)
-            ? object.material
-            : [object.material];
-
-        materials.forEach(material => {
-            if (material.transparent) {
-                material.opacity = opacity;
-            }
-        });
-    });
-}
-
-function disposeGroup(group) {
-    group.traverse(object => {
-        if (object.geometry) {
-            object.geometry.dispose();
-        }
-
-        if (object.material) {
-            const materials = Array.isArray(object.material)
-                ? object.material
-                : [object.material];
-
-            materials.forEach(material => material.dispose());
-        }
-    });
-
-    scene.remove(group);
-}
-
-function smoothStep(value) {
-    return value * value * (3 - 2 * value);
-}
-
-// ==========================================
-// ЗВЁЗДЫ
-// ==========================================
-
-function createStars() {
-    const positions = [];
-    const colors = [];
-
-    for (let i = 0; i < SETTINGS.stars; i++) {
-        const x = (Math.random() - 0.5) * 600;
-        const y = (Math.random() - 0.5) * 600;
-        const z = (Math.random() - 0.5) * 600;
-
-        positions.push(x, y, z);
-
-        const color = new THREE.Color();
-
-        const palette = [
-            0xaaaaff,
-            0xffb5e8,
-            0x9ccaff,
-            0xffffff
-        ];
-
-        color.setHex(
-            palette[Math.floor(Math.random() * palette.length)]
-        );
-
-        colors.push(color.r, color.g, color.b);
-    }
-
+function makePoints(positions, colors, size, opacity = 1) {
     const geometry = new THREE.BufferGeometry();
 
     geometry.setAttribute(
@@ -165,53 +144,175 @@ function createStars() {
         new THREE.Float32BufferAttribute(colors, 3)
     );
 
-    const material = createMaterial({
-        size: 0.75,
-        vertexColors: true,
-        opacity: 0.85
-    });
+    const points = new THREE.Points(
+        geometry,
+        createParticleMaterial(size, opacity)
+    );
 
-    return new THREE.Points(geometry, material);
+    return points;
 }
 
-// ==========================================
+// ============================================
+// ЗВЁЗДНОЕ НЕБО
+// ============================================
+
+function createStars() {
+    const positions = [];
+    const colors = [];
+
+    const palette = [
+        0xffffff,
+        0xaecaff,
+        0xe7baff,
+        0xffb5dc
+    ];
+
+    for (let i = 0; i < CONFIG.stars; i++) {
+        positions.push(
+            (Math.random() - 0.5) * 550,
+            (Math.random() - 0.5) * 550,
+            (Math.random() - 0.5) * 550
+        );
+
+        const color = new THREE.Color(
+            palette[Math.floor(Math.random() * palette.length)]
+        );
+
+        colors.push(color.r, color.g, color.b);
+    }
+
+    return makePoints(positions, colors, 0.65, 0.8);
+}
+
+// ============================================
+// АККРЕЦИОННЫЙ ДИСК
+// ============================================
+
+function createAccretionDisk() {
+    const positions = [];
+    const colors = [];
+
+    for (let i = 0; i < CONFIG.disk; i++) {
+        const angle = Math.random() * Math.PI * 2;
+
+        // Большая часть вещества находится ближе к центру
+        const random = Math.random();
+        const radius = 2.8 + Math.pow(random, 1.5) * 6.2;
+
+        const thickness = (Math.random() - 0.5) *
+            (0.12 + radius * 0.055);
+
+        positions.push(
+            Math.cos(angle) * radius,
+            Math.sin(angle) * radius,
+            thickness
+        );
+
+        const color = new THREE.Color();
+
+        const heat = Math.max(
+            0,
+            1 - (radius - 2.8) / 6.2
+        );
+
+        color.setHSL(
+            0.82 + Math.random() * 0.11,
+            0.85,
+            0.45 + heat * 0.3 + Math.random() * 0.15
+        );
+
+        colors.push(color.r, color.g, color.b);
+    }
+
+    const disk = makePoints(
+        positions,
+        colors,
+        0.3,
+        0.95
+    );
+
+    disk.rotation.x = 0.95;
+    disk.userData.disk = true;
+
+    return disk;
+}
+
+// ============================================
+// ДОПОЛНИТЕЛЬНЫЕ ПОТОКИ ГАЗА
+// ============================================
+
+function createGasStream(radius, count, colorHue, direction) {
+    const positions = [];
+    const colors = [];
+
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+
+        const r = radius + (Math.random() - 0.5) * 0.7;
+        const height = (Math.random() - 0.5) * 0.35;
+
+        positions.push(
+            Math.cos(angle) * r,
+            Math.sin(angle) * r,
+            height
+        );
+
+        const color = new THREE.Color();
+
+        color.setHSL(
+            colorHue + Math.random() * 0.08,
+            0.9,
+            0.55 + Math.random() * 0.3
+        );
+
+        colors.push(color.r, color.g, color.b);
+    }
+
+    const stream = makePoints(
+        positions,
+        colors,
+        0.2,
+        0.75
+    );
+
+    stream.rotation.x = 0.95;
+    stream.userData.rotationSpeed = direction;
+
+    return stream;
+}
+
+// ============================================
 // СПИРАЛЬНЫЕ РУКАВА
-// ==========================================
+// ============================================
 
 function createSpiralArm(armIndex) {
     const positions = [];
     const colors = [];
 
-    const count = SETTINGS.spiralParticles;
-
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < CONFIG.spiral; i++) {
         const progress = Math.random();
 
-        const radius = 0.8 + progress * 7.5;
+        const radius = 1.2 + progress * 9;
 
         const angle =
-            progress * Math.PI * 4.5 +
+            progress * Math.PI * 4.2 +
             armIndex * Math.PI +
-            (Math.random() - 0.5) * 0.35;
+            (Math.random() - 0.5) * 0.65;
 
-        const spread = 0.25 + progress * 0.35;
+        const spread = 0.12 + progress * 0.65;
 
-        const x =
+        positions.push(
             Math.cos(angle) * radius +
-            (Math.random() - 0.5) * spread;
-
-        const y =
+                (Math.random() - 0.5) * spread,
             Math.sin(angle) * radius +
-            (Math.random() - 0.5) * spread;
-
-        const z = (Math.random() - 0.5) * 0.35;
-
-        positions.push(x, y, z);
+                (Math.random() - 0.5) * spread,
+            (Math.random() - 0.5) * 0.55
+        );
 
         const color = new THREE.Color();
 
         color.setHSL(
-            0.77 + Math.random() * 0.1,
+            0.78 + Math.random() * 0.12,
             0.85,
             0.45 + Math.random() * 0.35
         );
@@ -219,37 +320,27 @@ function createSpiralArm(armIndex) {
         colors.push(color.r, color.g, color.b);
     }
 
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(positions, 3)
+    const arm = makePoints(
+        positions,
+        colors,
+        0.2,
+        0.85
     );
 
-    geometry.setAttribute(
-        "color",
-        new THREE.Float32BufferAttribute(colors, 3)
-    );
+    arm.userData.spiral = true;
 
-    const material = createMaterial({
-        size: 0.11,
-        vertexColors: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending
-    });
-
-    return new THREE.Points(geometry, material);
+    return arm;
 }
 
-// ==========================================
+// ============================================
 // ОБЪЁМНОЕ СЕРДЦЕ
-// ==========================================
+// ============================================
 
 function createHeart() {
     const positions = [];
     const colors = [];
 
-    for (let i = 0; i < SETTINGS.heartParticles; i++) {
+    for (let i = 0; i < CONFIG.heart; i++) {
         const t = Math.random() * Math.PI * 2;
         const fill = Math.sqrt(Math.random());
 
@@ -266,128 +357,97 @@ function createHeart() {
         positions.push(
             x * scale,
             y * scale,
-            (Math.random() - 0.5) * 0.9
+            (Math.random() - 0.5) * 0.85
         );
 
         const color = new THREE.Color();
 
         color.setHSL(
-            0.87 + Math.random() * 0.08,
+            0.89 + Math.random() * 0.07,
             0.9,
-            0.55 + Math.random() * 0.3
+            0.58 + Math.random() * 0.3
         );
 
         colors.push(color.r, color.g, color.b);
     }
 
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(positions, 3)
+    const heart = makePoints(
+        positions,
+        colors,
+        0.24,
+        1
     );
 
-    geometry.setAttribute(
-        "color",
-        new THREE.Float32BufferAttribute(colors, 3)
-    );
+    // Сердце находится перед чёрной дырой
+    heart.position.set(0, 0, 3.6);
 
-    const material = createMaterial({
-        size: 0.055,
-        vertexColors: true,
-        opacity: 1,
-        blending: THREE.AdditiveBlending
-    });
-
-    const heart = new THREE.Points(geometry, material);
-
-    heart.position.set(0, 0, 3.2);
-
-    heart.userData.isHeart = true;
+    heart.userData.heart = true;
 
     return heart;
 }
 
-// ==========================================
-// ЧЁРНАЯ ДЫРА И АККРЕЦИОННЫЙ ДИСК
-// ==========================================
+// ============================================
+// ЧЁРНАЯ ДЫРА
+// ============================================
 
 function createBlackHole() {
     const core = new THREE.Mesh(
-        new THREE.SphereGeometry(2.5, 48, 48),
+        new THREE.SphereGeometry(2.65, 64, 64),
         new THREE.MeshBasicMaterial({
-            color: 0x000000,
-            transparent: true,
-            opacity: 1
+            color: 0x000000
         })
     );
 
     galaxyGroup.add(core);
 
-    // Внутреннее свечение
-    const innerGlow = new THREE.Mesh(
-        new THREE.SphereGeometry(2.7, 48, 48),
+    // Тонкая внешняя корона
+    const corona = new THREE.Mesh(
+        new THREE.SphereGeometry(2.85, 48, 48),
         new THREE.MeshBasicMaterial({
-            color: 0x7d1b9e,
+            color: 0x8c29b6,
             transparent: true,
-            opacity: 0.2,
+            opacity: 0.16,
             side: THREE.BackSide,
-            blending: THREE.AdditiveBlending
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
         })
     );
 
-    galaxyGroup.add(innerGlow);
+    galaxyGroup.add(corona);
 
-    // Основные светящиеся кольца
-    const rings = [
-        { radius: 3.5, tube: 0.32, color: 0xff55d9, opacity: 0.75 },
-        { radius: 4.2, tube: 0.24, color: 0xc13dff, opacity: 0.55 },
-        { radius: 5.0, tube: 0.18, color: 0x7c46ff, opacity: 0.4 },
-        { radius: 5.9, tube: 0.12, color: 0xff83d9, opacity: 0.3 }
-    ];
+    const disk = createAccretionDisk();
+    galaxyGroup.add(disk);
 
-    rings.forEach((data, index) => {
-        const geometry = new THREE.TorusGeometry(
-            data.radius,
-            data.tube,
-            16,
-            120
-        );
+    // Несколько неоднородных потоков вещества
+    galaxyGroup.add(
+        createGasStream(3.5, 450, 0.91, 0.05)
+    );
 
-        const material = new THREE.MeshBasicMaterial({
-            color: data.color,
-            transparent: true,
-            opacity: data.opacity,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
+    galaxyGroup.add(
+        createGasStream(5.1, 600, 0.77, -0.035)
+    );
 
-        const ring = new THREE.Mesh(geometry, material);
+    galaxyGroup.add(
+        createGasStream(6.8, 500, 0.85, 0.025)
+    );
 
-        ring.rotation.x = 0.15 + index * 0.08;
-        ring.rotation.y = 0.1;
+    const light = new THREE.PointLight(
+        0xd85cff,
+        35,
+        35
+    );
 
-        ring.userData.ringSpeed = (index % 2 ? -1 : 1) * 0.025;
-
-        galaxyGroup.add(ring);
-    });
-
-    // Центральное свечение
-    const light = new THREE.PointLight(0xe35bff, 25, 30);
-    light.position.set(0, 0, 1);
+    light.position.set(0, 1, 1);
 
     galaxyGroup.add(light);
 }
 
-// ==========================================
+// ============================================
 // ГАЛАКТИКА
-// ==========================================
+// ============================================
 
 function createGalaxy() {
     galaxyGroup = new THREE.Group();
-
-    galaxyGroup.visible = false;
-    galaxyGroup.scale.setScalar(0.82);
 
     scene.add(galaxyGroup);
 
@@ -395,74 +455,87 @@ function createGalaxy() {
 
     createBlackHole();
 
-    // Спиральные рукава
-    const arm1 = createSpiralArm(0);
-    const arm2 = createSpiralArm(1);
+    galaxyGroup.add(createSpiralArm(0));
+    galaxyGroup.add(createSpiralArm(1));
 
-    galaxyGroup.add(arm1);
-    galaxyGroup.add(arm2);
+    galaxyGroup.add(createHeart());
 
-    // Сердце
-    const heart = createHeart();
-
-    galaxyGroup.add(heart);
-
-    // Небольшой наклон всей галактики
     galaxyGroup.rotation.x = -0.12;
-    galaxyGroup.rotation.z = 0.08;
+    galaxyGroup.rotation.z = 0.05;
 
-    // Скрываем всю сцену до прибытия
-    setGroupOpacity(galaxyGroup, 0);
+    galaxyGroup.visible = false;
 }
 
-// ==========================================
+// ============================================
 // ТУННЕЛЬ
-// ==========================================
+// ============================================
 
 function createTunnel() {
     tunnelGroup = new THREE.Group();
 
     const positions = [];
+    const colors = [];
 
-    for (let i = 0; i < SETTINGS.tunnelParticles; i++) {
+    for (let i = 0; i < CONFIG.tunnel; i++) {
         const angle = Math.random() * Math.PI * 2;
-
-        const radius = 4 + Math.random() * 17;
-        const depth = Math.random() * 135;
+        const radius = 3 + Math.random() * 17;
 
         positions.push(
             Math.cos(angle) * radius,
             Math.sin(angle) * radius,
-            depth
+            -Math.random() * 180
         );
+
+        const color = new THREE.Color();
+
+        color.setHSL(
+            0.77 + Math.random() * 0.1,
+            0.8,
+            0.65 + Math.random() * 0.25
+        );
+
+        colors.push(color.r, color.g, color.b);
     }
 
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(positions, 3)
+    tunnelPoints = makePoints(
+        positions,
+        colors,
+        0.35,
+        0.9
     );
 
-    const material = createMaterial({
-        color: 0xdba1ff,
-        size: 0.13,
-        opacity: 0.85,
-        blending: THREE.AdditiveBlending
-    });
-
-    tunnelParticles = new THREE.Points(geometry, material);
-
-    tunnelGroup.add(tunnelParticles);
-
+    tunnelGroup.add(tunnelPoints);
     scene.add(tunnelGroup);
 
     tunnelGroup.visible = false;
 }
 
-// ==========================================
-// НАЧАЛО ПУТЕШЕСТВИЯ
-// ==========================================
+// ============================================
+// КАМЕРА
+// ============================================
+
+function updateCamera() {
+    const x =
+        cameraRadius *
+        Math.sin(cameraYaw) *
+        Math.cos(cameraPitch);
+
+    const y =
+        cameraRadius *
+        Math.sin(cameraPitch);
+
+    const z =
+        cameraRadius *
+        Math.cos(cameraYaw) *
+        Math.cos(cameraPitch);
+
+    camera.position.set(x, y, z);
+    camera.lookAt(0, 0, 0);
+}
+
+// ============================================
+// ЗАПУСК
+// ============================================
 
 function startJourney() {
     if (mode !== "intro") return;
@@ -472,20 +545,20 @@ function startJourney() {
 
     startButton.disabled = true;
 
-    tunnelGroup.visible = true;
-
     intro.style.opacity = "0";
     intro.style.visibility = "hidden";
 
     container.style.opacity = "1";
 
+    tunnelGroup.visible = true;
+
     camera.position.set(0, 0, 150);
     camera.lookAt(0, 0, 0);
 }
 
-// ==========================================
-// ПЛАВНОЕ ПРИБЫТИЕ
-// ==========================================
+// ============================================
+// ПРИБЫТИЕ
+// ============================================
 
 function beginArrival() {
     mode = "arrival";
@@ -493,24 +566,159 @@ function beginArrival() {
 
     galaxyGroup.visible = true;
 
-    setGroupOpacity(galaxyGroup, 0);
+    cameraRadius = 20;
+    cameraYaw = 0;
+    cameraPitch = 0.08;
 
-    camera.position.set(0, 0, 25);
-    camera.lookAt(0, 0, 0);
+    updateCamera();
 }
 
 function finishArrival() {
-    disposeGroup(tunnelGroup);
+    scene.remove(tunnelGroup);
+
+    tunnelGroup.traverse(object => {
+        if (object.geometry) object.geometry.dispose();
+
+        if (object.material) {
+            object.material.dispose();
+        }
+    });
 
     tunnelGroup = null;
-    tunnelParticles = null;
+    tunnelPoints = null;
 
     mode = "galaxy";
 }
 
-// ==========================================
+// ============================================
+// УПРАВЛЕНИЕ МЫШЬЮ И ПАЛЬЦАМИ
+// ============================================
+
+const canvas = renderer.domElement;
+
+canvas.addEventListener("pointerdown", event => {
+    if (mode !== "galaxy") return;
+
+    event.preventDefault();
+
+    pointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY
+    });
+
+    canvas.setPointerCapture(event.pointerId);
+
+    if (pointers.size === 1) {
+        dragging = true;
+        previousX = event.clientX;
+        previousY = event.clientY;
+    }
+
+    if (pointers.size === 2) {
+        dragging = false;
+
+        const points = [...pointers.values()];
+
+        previousPinchDistance = Math.hypot(
+            points[0].x - points[1].x,
+            points[0].y - points[1].y
+        );
+    }
+});
+
+canvas.addEventListener("pointermove", event => {
+    if (mode !== "galaxy") return;
+    if (!pointers.has(event.pointerId)) return;
+
+    event.preventDefault();
+
+    pointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY
+    });
+
+    if (pointers.size === 1 && dragging) {
+        const dx = event.clientX - previousX;
+        const dy = event.clientY - previousY;
+
+        cameraYaw -= dx * 0.006;
+        cameraPitch += dy * 0.005;
+
+        cameraPitch = THREE.MathUtils.clamp(
+            cameraPitch,
+            -1.45,
+            1.45
+        );
+
+        previousX = event.clientX;
+        previousY = event.clientY;
+
+        updateCamera();
+    }
+
+    if (pointers.size === 2) {
+        const points = [...pointers.values()];
+
+        const distance = Math.hypot(
+            points[0].x - points[1].x,
+            points[0].y - points[1].y
+        );
+
+        const difference = distance - previousPinchDistance;
+
+        cameraRadius -= difference * 0.025;
+
+        cameraRadius = THREE.MathUtils.clamp(
+            cameraRadius,
+            9,
+            65
+        );
+
+        previousPinchDistance = distance;
+
+        updateCamera();
+    }
+});
+
+function releasePointer(event) {
+    pointers.delete(event.pointerId);
+
+    if (pointers.size === 0) {
+        dragging = false;
+        previousPinchDistance = 0;
+    }
+
+    if (pointers.size === 1) {
+        const remaining = [...pointers.values()][0];
+
+        previousX = remaining.x;
+        previousY = remaining.y;
+        dragging = true;
+    }
+}
+
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+canvas.addEventListener("wheel", event => {
+    if (mode !== "galaxy") return;
+
+    event.preventDefault();
+
+    cameraRadius += event.deltaY * 0.025;
+
+    cameraRadius = THREE.MathUtils.clamp(
+        cameraRadius,
+        9,
+        65
+    );
+
+    updateCamera();
+}, { passive: false });
+
+// ============================================
 // АНИМАЦИЯ
-// ==========================================
+// ============================================
 
 function animate() {
     requestAnimationFrame(animate);
@@ -518,124 +726,131 @@ function animate() {
     const delta = Math.min(clock.getDelta(), 0.04);
     const elapsed = clock.elapsedTime;
 
-    // --------------------------------------
-    // ТУННЕЛЬ
-    // --------------------------------------
-
+    // ПОЛЁТ ЧЕРЕЗ ТУННЕЛЬ
     if (mode === "tunnel") {
         journeyTime += delta;
 
         const progress = Math.min(journeyTime / 5, 1);
-        const eased = smoothStep(progress);
+        const eased = progress * progress * (3 - 2 * progress);
 
-        // Камера летит к галактике
         camera.position.z = THREE.MathUtils.lerp(
             150,
-            25,
+            24,
             eased
         );
 
         camera.lookAt(0, 0, 0);
 
-        tunnelGroup.rotation.z += delta * 0.08;
+        const positions =
+            tunnelPoints.geometry.attributes.position;
 
-        // Немного усиливаем скорость движения
-        tunnelGroup.position.z = Math.sin(elapsed * 2) * 0.15;
+        const speed = 25 + eased * 65;
+
+        for (let i = 0; i < positions.count; i++) {
+            let z = positions.getZ(i);
+
+            z += delta * speed;
+
+            if (z > 12) {
+                z = -160 - Math.random() * 30;
+            }
+
+            positions.setZ(i, z);
+        }
+
+        positions.needsUpdate = true;
+
+        tunnelGroup.rotation.z += delta * 0.06;
 
         if (progress >= 1) {
             beginArrival();
         }
     }
 
-    // --------------------------------------
-    // ПРИБЫТИЕ
-    // --------------------------------------
-
+    // ПОЯВЛЕНИЕ ГАЛАКТИКИ
     if (mode === "arrival") {
         arrivalTime += delta;
 
         const progress = Math.min(arrivalTime / 2.5, 1);
-        const eased = smoothStep(progress);
-
-        // Галактика постепенно проявляется
-        setGroupOpacity(galaxyGroup, eased);
+        const eased = progress * progress * (3 - 2 * progress);
 
         galaxyGroup.scale.setScalar(
-            THREE.MathUtils.lerp(0.82, 1, eased)
+            THREE.MathUtils.lerp(0.8, 1, eased)
         );
 
-        // Туннель растворяется
-        setGroupOpacity(
-            tunnelGroup,
-            1 - eased
-        );
+        // Плавное появление материалов
+        galaxyGroup.traverse(object => {
+            if (!object.material) return;
 
-        camera.position.z = THREE.MathUtils.lerp(
-            25,
-            19,
+            const materials = Array.isArray(object.material)
+                ? object.material
+                : [object.material];
+
+            materials.forEach(material => {
+                if (material.userData.initialOpacity === undefined) {
+                    material.userData.initialOpacity =
+                        material.opacity;
+                }
+
+                material.transparent = true;
+
+                material.opacity =
+                    material.userData.initialOpacity * eased;
+            });
+        });
+
+        cameraRadius = THREE.MathUtils.lerp(
+            24,
+            20,
             eased
         );
 
-        camera.lookAt(0, 0, 0);
+        updateCamera();
 
         if (progress >= 1) {
             finishArrival();
         }
     }
 
-    // --------------------------------------
-    // ГАЛАКТИКА
-    // --------------------------------------
-
+    // ЖИЗНЬ ГАЛАКТИКИ
     if (mode === "galaxy") {
-        galaxyGroup.rotation.y += delta * 0.035;
+        galaxyGroup.rotation.y += delta * 0.025;
 
         galaxyGroup.children.forEach(object => {
-            if (object.userData.ringSpeed) {
+            if (object.userData.rotationSpeed) {
                 object.rotation.z +=
-                    delta * object.userData.ringSpeed;
+                    delta * object.userData.rotationSpeed;
             }
 
-            if (object.userData.isHeart) {
-                object.rotation.z =
-                    Math.sin(elapsed * 0.5) * 0.035;
-
+            if (object.userData.heart) {
                 const pulse =
-                    1 + Math.sin(elapsed * 1.7) * 0.025;
+                    1 + Math.sin(elapsed * 1.7) * 0.035;
 
                 object.scale.setScalar(pulse);
+
+                object.rotation.z =
+                    Math.sin(elapsed * 0.45) * 0.025;
             }
         });
-
-        const pulse =
-            1 + Math.sin(elapsed * 0.8) * 0.008;
-
-        galaxyGroup.scale.setScalar(pulse);
     }
 
     renderer.render(scene, camera);
 }
 
-// ==========================================
-// ОБРАБОТКА ОШИБОК WEBGL
-// ==========================================
+// ============================================
+// ОБРАБОТКА ПОТЕРИ WEBGL
+// ============================================
 
-renderer.domElement.addEventListener(
-    "webglcontextlost",
-    event => {
-        event.preventDefault();
+canvas.addEventListener("webglcontextlost", event => {
+    event.preventDefault();
+    mode = "error";
 
-        mode = "error";
+    console.error("Потерян WebGL-контекст.");
+});
 
-        console.error(
-            "WebGL-контекст потерян. Возможно, браузеру не хватило ресурсов."
-        );
-    }
-);
-
-// ==========================================
+// ============================================
 // ИНИЦИАЛИЗАЦИЯ
-// ==========================================
+// ============================================
 
 createGalaxy();
 createTunnel();
@@ -644,9 +859,9 @@ startButton.addEventListener("click", startJourney);
 
 animate();
 
-// ==========================================
+// ============================================
 // ИЗМЕНЕНИЕ РАЗМЕРА ОКНА
-// ==========================================
+// ============================================
 
 window.addEventListener("resize", () => {
     camera.aspect =
@@ -655,7 +870,7 @@ window.addEventListener("resize", () => {
     camera.updateProjectionMatrix();
 
     renderer.setPixelRatio(
-        Math.min(window.devicePixelRatio || 1, SETTINGS.pixelRatio)
+        Math.min(window.devicePixelRatio || 1, CONFIG.pixelRatio)
     );
 
     renderer.setSize(
