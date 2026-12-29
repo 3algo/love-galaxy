@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030207">
+<title>Love Galaxy</title>
+<link rel="stylesheet" href="./style.css?v=8">
+</head>
+<body>
+<main id="universe" aria-label="Интерактивная галактика"></main>
+<div id="markers" aria-label="Объекты галактики" hidden></div>
+<header id="hud" hidden>
+  <div class="brand"><span>✦</span> Love Galaxy</div>
+  <div class="tools"><button id="reset" title="Вернуть вид" aria-label="Вернуть вид">⌖</button><button id="sound" aria-label="Включить звук" title="Звук">♫</button></div>
+</header>
+<div id="intro">
+  <div class="intro-content">
+    <div class="eyebrow">✦ &nbsp; LOVE GALAXY &nbsp; ✦</div>
+    <h1>Маленькая<br><em>вселенная</em></h1>
+    <p>Исследуй галактику. Найди светящиеся объекты и прикоснись к ним, чтобы открыть их секреты.</p>
+    <button id="startButton" disabled>Отправиться в путь <span>↗</span></button>
+    <small id="loading">Подготовка пространства…</small>
+  </div>
+</div>
+<div id="veil"></div>
+<div id="hint" hidden>Перетаскивай пространство, чтобы облететь систему · Нажимай на светящиеся объекты</div>
+<section id="reader" hidden aria-label="Послание">
+  <button id="closeCard" aria-label="Уничтожить послание и вернуться">
+    <span class="reader-icon">✧</span>
+    <span id="messageText"></span>
+    <span class="reader-help">Нажми ещё раз, чтобы отпустить послание</span>
+  </button>
+</section>
+<div id="error" hidden role="alert"><h2>Не удалось открыть галактику</h2><p id="errorText"></p><button onclick="location.reload()">Попробовать снова</button></div>
+<audio id="flightAudio" preload="none"></audio>
+<audio id="musicAudio" preload="none" loop></audio>
+<script type="module" src="./script.js?v=8"></script>
+</body>
+</html>
