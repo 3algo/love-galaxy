@@ -1,0 +1,8 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#030208"><title>Love Galaxy</title><link rel="stylesheet" href="./style.css?v=9"></head><body>
+<main id="universe" aria-label="Интерактивная вселенная"></main><div id="markers" hidden></div>
+<header id="hud" hidden><div class="tools"><button id="reset" aria-label="Вернуть обзор" title="Вернуть обзор">⌖</button><button id="sound" aria-label="Звук" title="Звук">♫</button></div></header>
+<section id="intro"><div class="intro-content"><div class="eyebrow">✦ &nbsp; LOVE GALAXY</div><h1>Маленькая<br><em>вселенная</em></h1><p>Исследуй галактику. Найди светящиеся объекты и прикоснись к ним, чтобы открыть их секреты.</p><button id="startButton" disabled>Отправиться в путь <span>↗</span></button><small id="loading">Подготовка пространства…</small></div></section>
+<div id="veil"></div><div id="hint" hidden>Вращай пространство и исследуй светящиеся объекты</div>
+<section id="reader" hidden aria-label="Послание"><button id="closeCard" aria-label="Отпустить послание"><span id="messageText"></span><span class="reader-help">Прикоснись, чтобы отпустить</span></button></section>
+<div id="error" hidden role="alert"><h2>Не удалось открыть галактику</h2><p id="errorText"></p><button onclick="location.reload()">Попробовать снова</button></div>
+<audio id="musicAudio" preload="none" loop></audio><script type="module" src="./script.js?v=9"></script></body></html>
